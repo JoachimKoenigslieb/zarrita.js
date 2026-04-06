@@ -112,6 +112,18 @@ let root = await zarr.open(store, { kind: "group" });
 let foo = await zarr.open(root.resolve("foo"), { kind: "array" });
 ```
 
+For Zarr v3 inline consolidated metadata, pass `metadataKey: "zarr.json"`:
+
+```js
+let store = await zarr.withConsolidated(
+	new zarr.FetchStore("https://localhost:8080/data.zarr"),
+	{ metadataKey: "zarr.json" }
+);
+
+let root = await zarr.open.v3(store, { kind: "group" });
+let foo = await zarr.open.v3(root.resolve("foo"), { kind: "array" });
+```
+
 The store returned from `withConsolidated` is **readonly** and adds
 `.contents()` list the known contents of the hierarchy:
 
@@ -121,9 +133,9 @@ store.contents(); // [{ path: "/", kind: "group" }, { path: "/foo", kind: "array
 
 ::: tip
 
-The `withConsolidated` helper errors out if v2 consolidated metadata is absent.
-Use `tryWithConsolidated` for uncertain cases; it leverages consolidated
-metadata if available.
+The `withConsolidated` helper errors out if the requested consolidated
+metadata is absent. Use `tryWithConsolidated` for uncertain cases; it
+leverages consolidated metadata if available.
 
 ```js
 let store = await zarr.tryWithConsolidated(

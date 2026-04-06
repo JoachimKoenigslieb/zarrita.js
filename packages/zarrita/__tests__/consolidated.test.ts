@@ -103,8 +103,32 @@ describe("withConsolidated", () => {
 		let try_open = () => withConsolidated(new FileSystemStore(root));
 		await expect(try_open).rejects.toThrowError(NodeNotFoundError);
 		await expect(try_open).rejects.toThrowErrorMatchingInlineSnapshot(
-			"[NodeNotFoundError: Node not found: v2 consolidated metadata]",
+			"[NodeNotFoundError: Node not found: consolidated metadata]",
 		);
+	});
+
+	it("loads v3 inline consolidated metadata from root zarr.json", async () => {
+		let fixture_root = path.join(
+			__dirname,
+			"../../../fixtures/v3/consolidated.inline.zarr",
+		);
+		let store = await withConsolidated(new FileSystemStore(fixture_root), {
+			metadataKey: "zarr.json",
+		});
+
+		let contents = new Map(
+			store.contents().map((entry) => [entry.path, entry.kind]),
+		);
+		expect(contents).toStrictEqual(
+			new Map([
+				["/", "group"],
+				["/foo", "array"],
+			]),
+		);
+
+		let group = await open(store, { kind: "group" });
+		let array = await open(group.resolve("foo"), { kind: "array" });
+		expect(array.kind).toBe("array");
 	});
 });
 

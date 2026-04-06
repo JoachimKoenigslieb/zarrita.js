@@ -14,9 +14,17 @@ import {
 	rethrow_unless,
 } from "./util.js";
 
-type ConsolidatedMetadata = {
+type ConsolidatedMetadataV2 = {
 	metadata: Record<string, ArrayMetadataV2 | GroupMetadataV2>;
 	zarr_consolidated_format: 1;
+};
+
+type ConsolidatedRootMetadataV3 = GroupMetadata & {
+	consolidated_metadata: {
+		kind: "inline";
+		metadata: Record<string, ArrayMetadata | GroupMetadata>;
+		must_understand: boolean;
+	} | null;
 };
 
 /**
@@ -34,20 +42,42 @@ export interface Listable<Store extends Readable> {
 async function get_consolidated_metadata(
 	store: Readable,
 	metadataKeyOption: string | undefined,
-): Promise<ConsolidatedMetadata> {
+): Promise<Record<AbsolutePath, Metadata>> {
 	const metadataKey = metadataKeyOption ?? ".zmetadata";
 	let bytes = await store.get(`/${metadataKey}`);
 	if (!bytes) {
-		throw new NodeNotFoundError("v2 consolidated metadata", {
+		throw new NodeNotFoundError("consolidated metadata", {
 			cause: new KeyError(`/${metadataKey}`),
 		});
 	}
-	let meta: ConsolidatedMetadata = json_decode_object(bytes);
-	assert(
-		meta.zarr_consolidated_format === 1,
-		"Unsupported consolidated format.",
-	);
-	return meta;
+	let meta: ConsolidatedMetadataV2 | ConsolidatedRootMetadataV3 =
+		json_decode_object(bytes);
+	if ("zarr_consolidated_format" in meta) {
+		assert(
+			meta.zarr_consolidated_format === 1,
+			"Unsupported consolidated format.",
+		);
+		let known_meta: Record<AbsolutePath, Metadata> = {};
+		for (let [key, value] of Object.entries(meta.metadata)) {
+			known_meta[`/${key}`] = value;
+		}
+		return known_meta;
+	}
+
+	assert(meta.zarr_format === 3, "Unsupported consolidated format.");
+	let consolidated = meta.consolidated_metadata;
+	if (!consolidated) {
+		throw new NodeNotFoundError("consolidated metadata");
+	}
+	assert(consolidated.kind === "inline", "Unsupported consolidated format.");
+
+	let known_meta: Record<AbsolutePath, Metadata> = {
+		"/zarr.json": meta,
+	};
+	for (let [key, value] of Object.entries(consolidated.metadata)) {
+		known_meta[`/${key}/zarr.json`] = value;
+	}
+	return known_meta;
 }
 
 type Metadata =
@@ -75,6 +105,9 @@ export interface WithConsolidatedOptions {
 	/**
 	 * Key to read consolidated metadata from.
 	 *
+	 * Use the default `.zmetadata` for Zarr v2 consolidated metadata.
+	 * Use `zarr.json` for Zarr v3 inline consolidated metadata.
+	 *
 	 * @default {".zmetadata"}
 	 */
 	readonly metadataKey?: string;
@@ -83,8 +116,9 @@ export interface WithConsolidatedOptions {
 /**
  * Open a consolidated store.
  *
- * This will open a store with Zarr v2 consolidated metadata (`.zmetadata`).
- * @see {@link https://zarr.readthedocs.io/en/stable/spec/v2.html#consolidated-metadata}
+ * By default this reads Zarr v2 consolidated metadata from `.zmetadata`.
+ * To read Zarr v3 inline consolidated metadata, pass
+ * `{ metadataKey: "zarr.json" }`.
  *
  * @param store The store to open.
  * @param opts Options object.
@@ -104,11 +138,7 @@ export async function withConsolidated<Store extends Readable>(
 	store: Store,
 	opts: WithConsolidatedOptions = {},
 ): Promise<Listable<Store>> {
-	let v2_meta = await get_consolidated_metadata(store, opts.metadataKey);
-	let known_meta: Record<AbsolutePath, Metadata> = {};
-	for (let [key, value] of Object.entries(v2_meta.metadata)) {
-		known_meta[`/${key}`] = value;
-	}
+	let known_meta = await get_consolidated_metadata(store, opts.metadataKey);
 
 	return {
 		async get(
