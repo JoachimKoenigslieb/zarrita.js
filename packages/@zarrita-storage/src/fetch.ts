@@ -46,7 +46,7 @@ async function fetch_suffix(
 	}
 	let content_length = response.headers.get("Content-Length");
 	let length = Number(content_length);
-	return fetch_range(url, length - suffix_length, length, init);
+	return fetch_range(url, length - suffix_length, suffix_length, init);
 }
 
 /**

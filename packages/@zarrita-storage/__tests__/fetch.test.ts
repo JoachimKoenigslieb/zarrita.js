@@ -154,6 +154,30 @@ describe("FetchStore", () => {
 		);
 	});
 
+	it("requests the correct suffix byte range after HEAD", async () => {
+		let store = new FetchStore(href);
+		let spy = vi
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValueOnce(
+				new Response(null, {
+					status: 200,
+					headers: { "Content-Length": "100" },
+				}),
+			)
+			.mockResolvedValueOnce(
+				new Response(new Uint8Array([1, 2, 3]), { status: 206 }),
+			);
+
+		await store.getRange("/zarr.json", { suffixLength: 10 });
+
+		expect(String(spy.mock.calls[0]?.[0])).toBe(`${href}/zarr.json`);
+		expect(spy.mock.calls[0]?.[1]).toMatchObject({ method: "HEAD" });
+		expect(String(spy.mock.calls[1]?.[0])).toBe(`${href}/zarr.json`);
+		expect(spy.mock.calls[1]?.[1]).toMatchObject({
+			headers: { Range: "bytes=90-99" },
+		});
+	});
+
 	it("reads partial - offset, length", async () => {
 		let store = new FetchStore(href);
 		let bytes = await store.getRange("/zarr.json", { offset: 4, length: 50 });
